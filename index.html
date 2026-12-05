@@ -3,10 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>なんばんめ</title>
-  <meta property="og:title" content="なんばんめ">
-    <meta property="og:description" content="【１年算数ものとひとのかず】なんばんめの問題の練習アプリです。">
-    <meta property="og:type" content="website">
+  <title>なんばんめ</title>
+  
   <!-- 丸くてかわいいフォント（Zen Maru Gothic）を読み込む -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,6 +41,23 @@
       75% { transform: translateX(5px); }
     }
     .animate-shake { animation: shake 0.4s ease-in-out; }
+
+    @keyframes reject-bounce {
+      0% { transform: translate(0, 0) scale(1); opacity: 1; }
+      15% { transform: translate(-8px, 0) scale(1.05); opacity: 1; }
+      30% { transform: translate(8px, 0) scale(1.05); opacity: 1; }
+      45% { transform: translate(-6px, 0) scale(1); opacity: 1; }
+      60% { transform: translate(6px, 0) scale(1); opacity: 1; }
+      100% { transform: translate(0, 28px) scale(0.6); opacity: 0; }
+    }
+    .animate-reject { animation: reject-bounce 0.45s ease-out forwards; }
+
+    @keyframes snap-in {
+      0% { transform: scale(1.25); }
+      60% { transform: scale(0.92); }
+      100% { transform: scale(1); }
+    }
+    .animate-snap { animation: snap-in 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
     
     @keyframes bump {
       0%, 100% { transform: scale(1); }
@@ -52,7 +67,7 @@
 
     /* 吸い込まれるアニメーション */
     @keyframes fly-to-score {
-      0%, 55% { transform: translate(-50%, -50%) scale(1.5); opacity: 1; top: 50%; left: 50%; }
+      0%, 55% { transform: translate(-50%, -50%) scale(1.5); opacity: 1; top: var(--start-top, 20%); left: 50%; }
       100% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; top: 8%; left: 80%; }
     }
     @keyframes fly-to-lines {
@@ -138,10 +153,33 @@
         // メーターが増える時の音を、より高くて軽い音に変更
         playTone(1760, 'sine', 0.05, 0.1, on);
         setTimeout(() => playTone(2093, 'sine', 0.05, 0.1, on), 60);
+      },
+      fanfare: (on) => {
+        // 賞状表示時の豪華なファンファーレ音
+        playTone(523.25, 'triangle', 0.14, 0.25, on);
+        setTimeout(() => playTone(659.25, 'triangle', 0.14, 0.25, on), 110);
+        setTimeout(() => playTone(783.99, 'triangle', 0.14, 0.25, on), 220);
+        setTimeout(() => {
+          playTone(523.25, 'triangle', 0.75, 0.22, on);
+          playTone(659.25, 'triangle', 0.75, 0.22, on);
+          playTone(783.99, 'triangle', 0.75, 0.22, on);
+          playTone(1046.50, 'triangle', 0.85, 0.28, on);
+          playTone(1046.50, 'sine', 0.85, 0.2, on);
+        }, 340);
+        setTimeout(() => playTone(1318.51, 'sine', 0.25, 0.14, on), 500);
+        setTimeout(() => playTone(1567.98, 'sine', 0.25, 0.14, on), 620);
+        setTimeout(() => playTone(2093.00, 'sine', 0.5, 0.18, on), 740);
       }
     };
 
     const COLORS = ['#fda4af', '#fdba74', '#fef08a', '#86efac', '#67e8f9', '#93c5fd', '#d8b4fe'];
+    const PANEL_COLORS = [
+      { id: 'red',    bg: '#ef4444', border: '#b91c1c', stack1: '#dc2626', stack2: '#991b1b' },
+      { id: 'blue',   bg: '#3b82f6', border: '#1d4ed8', stack1: '#2563eb', stack2: '#1e40af' },
+      { id: 'yellow', bg: '#facc15', border: '#ca8a04', stack1: '#eab308', stack2: '#a16207' },
+      { id: 'green',  bg: '#22c55e', border: '#15803d', stack1: '#16a34a', stack2: '#166534' },
+      { id: 'purple', bg: '#a855f7', border: '#7e22ce', stack1: '#9333ea', stack2: '#6b21a8' }
+    ];
     const ITEMS = [
       { name: 'ひと', emojis: ['👦🏻', '👧🏻'], unit: 'にん', verb: 'います' },
       { name: 'どうぶつ', emojis: ['🐶', '🐱', '🐰', '🐻', '🐨', '🐼'], unit: 'ひき', verb: 'います' },
@@ -149,12 +187,12 @@
       { name: 'のりもの', emojis: ['🚗', '🚕', '🚙', '🚌', '🚓', '🚒'], unit: 'だい', verb: 'あります' }
     ];
 
-    const BOARD_WIDTH = 10;
-    const BOARD_HEIGHT = 12;
+    const BONUS_SLOTS_COUNT = 10;
     const QUESTIONS_PER_STAGE = 3;
+    const CLEARS_TO_GOAL = 5;
 
     // --- Rolling Number Component ---
-    const RollingNumber = ({ value }) => {
+    function RollingNumber({ value }) {
       const [displayValue, setDisplayValue] = useState(value);
       useEffect(() => {
         if (value === displayValue) return;
@@ -171,74 +209,133 @@
         return () => clearInterval(timer);
       }, [value, displayValue]);
       return <span>{displayValue}</span>;
-    };
+    }
 
     // ==========================================
-    // MATH STAGE
+    // MATHEMATICS STAGE COMPONENT (算数ステージ)
     // ==========================================
-    const MathStage = ({ onComplete, addScore, progress, setProgress, soundOn, triggerFly, questionMode }) => {
+    function MathStage({ onComplete, addScore, progress, setProgress, soundOn, triggerFly, questionMode }) {
       const [currentQ, setCurrentQ] = useState(null);
       const [useBlocks, setUseBlocks] = useState(false);
       const [animatingEmojiIndex, setAnimatingEmojiIndex] = useState(null);
       const [correctAnim, setCorrectAnim] = useState(false);
-      const [markedEmojis, setMarkedEmojis] = useState([]);
+      const timersRef = useRef([]);
+      const rowRef = useRef(null);
+
+      useEffect(() => {
+        return () => {
+          timersRef.current.forEach(clearTimeout);
+          timersRef.current = [];
+        };
+      }, []);
 
       const setupQuestion = useCallback(() => {
-        const length = Math.floor(Math.random() * 8) + 5; 
+        // 5〜12個の範囲でランダムな長さを決定
+        const length = Math.floor(Math.random() * 8) + 5;
         const itemCategory = ITEMS[Math.floor(Math.random() * ITEMS.length)];
         const singleEmoji = itemCategory.emojis[Math.floor(Math.random() * itemCategory.emojis.length)];
         const row = Array.from({ length }).map(() => singleEmoji);
         const unit = itemCategory.unit;
         const verb = itemCategory.verb;
 
+        // 0にならないように端を除いた位置をターゲットにする
         const tIndex = Math.floor(Math.random() * (length - 2)) + 1;
         const fromFront = tIndex + 1;
         const fromBack = length - tIndex;
         const inFront = tIndex;
         const inBack = length - tIndex - 1;
 
-        const allPatterns = [
-          // Mode: TAP (○ばんめはどれ？)
-          { type: 'TAP', pattern: 'A', prompt: `まえから ${fromFront} ばんめ。`, answer: tIndex },
-          { type: 'TAP', pattern: 'A', prompt: `うしろから ${fromBack} ばんめ。`, answer: tIndex },
-          // Mode: POSITION (まえから○ばんめ？)
-          { type: 'POSITION', pattern: 'B', prompt: `まえに ${inFront} ${unit}ならんでいます。まえから なんばんめでしょう。`, answer: fromFront },
-          { type: 'POSITION', pattern: 'B', prompt: `うしろに ${inBack} ${unit}ならんでいます。うしろから なんばんめでしょう。`, answer: fromBack },
-          // Mode: IN_FRONT (まえに○にん？)
-          { type: 'IN_FRONT', pattern: 'B', prompt: `まえから ${fromFront} ばんめに ${verb}。まえに なん${unit} ${verb}か。`, answer: inFront },
-          { type: 'IN_FRONT', pattern: 'B', prompt: `うしろから ${fromBack} ばんめに ${verb}。うしろに なん${unit} ${verb}か。`, answer: inBack },
-          { type: 'IN_FRONT', pattern: 'B', prompt: `${length} ${unit}ならんでいます。まえから ${fromFront} ばんめに ${verb}。うしろに なん${unit} ${verb}か。`, answer: inBack },
-          { type: 'IN_FRONT', pattern: 'B', prompt: `${length} ${unit}ならんでいます。うしろから ${fromBack} ばんめに ${verb}。まえに なん${unit} ${verb}か。`, answer: inFront },
-          // Mode: TOTAL (ぜんぶで○にん？)
-          { type: 'TOTAL', pattern: 'B', prompt: `まえから ${fromFront} ばんめに${verb}。うしろに ${inBack} ${unit}${verb}。ぜんぶで なん${unit}でしょう。`, answer: length },
-          { type: 'TOTAL', pattern: 'B', prompt: `うしろから ${fromBack} ばんめに${verb}。まえに ${inFront} ${unit}${verb}。ぜんぶで なん${unit}でしょう。`, answer: length }
+        const tapPatterns = [
+          {
+            pattern: 'A',
+            prompt: `まえから ${fromFront} ばんめ。`,
+            answer: tIndex
+          },
+          {
+            pattern: 'A',
+            prompt: `うしろから ${fromBack} ばんめ。`,
+            answer: tIndex
+          }
         ];
 
-        let availablePatterns = allPatterns;
-        if (questionMode !== 'MIX') {
-          availablePatterns = allPatterns.filter(p => p.type === questionMode);
-        }
+        const inFrontPatterns = [
+          {
+            pattern: 'B',
+            prompt: `まえから ${fromFront} ばんめに ${verb}。まえに なん${unit} ${verb}か。`,
+            answer: inFront
+          },
+          {
+            pattern: 'B',
+            prompt: `うしろから ${fromBack} ばんめに ${verb}。うしろに なん${unit} ${verb}か。`,
+            answer: inBack
+          }
+        ];
 
-        const selectedQ = availablePatterns[Math.floor(Math.random() * availablePatterns.length)];
-        setCurrentQ({ items: row, targetIndex: tIndex, ...selectedQ });
+        const positionPatterns = [
+          {
+            pattern: 'B',
+            prompt: `まえに ${inFront} ${unit} ${verb}。まえから なんばんめでしょう。`,
+            answer: fromFront
+          },
+          {
+            pattern: 'B',
+            prompt: `うしろに ${inBack} ${unit} ${verb}。うしろから なんばんめでしょう。`,
+            answer: fromBack
+          }
+        ];
+
+        const totalPatterns = [
+          {
+            pattern: 'B',
+            prompt: `まえから ${fromFront} ばんめに ${verb}。うしろに ${inBack} ${unit} ${verb}。ぜんぶで なん${unit}でしょう。`,
+            answer: length
+          },
+          {
+            pattern: 'B',
+            prompt: `うしろから ${fromBack} ばんめに ${verb}。まえに ${inFront} ${unit} ${verb}。ぜんぶで なん${unit}でしょう。`,
+            answer: length
+          }
+        ];
+
+        let pool = [];
+        if (questionMode === 'TAP') pool = tapPatterns;
+        else if (questionMode === 'IN_FRONT') pool = inFrontPatterns;
+        else if (questionMode === 'POSITION') pool = positionPatterns;
+        else if (questionMode === 'TOTAL') pool = totalPatterns;
+        else pool = [...tapPatterns, ...inFrontPatterns, ...positionPatterns, ...totalPatterns];
+
+        const selectedQ = pool[Math.floor(Math.random() * pool.length)];
+
+        setCurrentQ({
+          items: row,
+          targetIndex: tIndex,
+          ...selectedQ
+        });
         setUseBlocks(false);
         setCorrectAnim(false);
-        setMarkedEmojis([]);
       }, [questionMode]);
 
-      useEffect(() => { if (!currentQ) setupQuestion(); }, [currentQ, setupQuestion]);
+      useEffect(() => {
+        setupQuestion();
+      }, [setupQuestion]);
 
       const handleCorrect = () => {
         soundEffects.correct(soundOn);
         setCorrectAnim(true);
-        triggerFly('score', '+20pt');
-        
-        setTimeout(() => {
-          addScore(20);
-          soundEffects.pop(soundOn); // スコア増加時に効果音
-        }, 1800); // 1秒静止 + 0.8秒アニメーション
+        let startTop = '20%';
+        if (rowRef.current) {
+          const rect = rowRef.current.getBoundingClientRect();
+          const centerY = rect.top + rect.height / 2;
+          startTop = `${Math.max(64, centerY - 130)}px`;
+        }
+        triggerFly('score', '+20pt', startTop);
 
-        setTimeout(() => {
+        const t1 = setTimeout(() => {
+          addScore(20);
+          soundEffects.pop(soundOn);
+        }, 1800);
+
+        const t2 = setTimeout(() => {
           if (progress + 1 >= QUESTIONS_PER_STAGE) {
             setProgress(0);
             onComplete();
@@ -246,7 +343,9 @@
             setProgress(p => p + 1);
             setupQuestion();
           }
-        }, 2500); // アニメーション延長に合わせて次の問題へも少し遅らせる
+        }, 2200);
+
+        timersRef.current.push(t1, t2);
       };
 
       const handleIncorrect = (index) => {
@@ -256,491 +355,431 @@
       };
 
       const handleEmojiTap = (index) => {
-        if (correctAnim) return;
-        if (currentQ.pattern === 'A') {
-          if (index === currentQ.answer) handleCorrect();
-          else handleIncorrect(index);
+        if (correctAnim || !currentQ || currentQ.pattern !== 'A') return;
+        if (index === currentQ.answer) {
+          handleCorrect();
         } else {
-          setMarkedEmojis(prev => prev.includes(index) ? prev.filter(i => i !== index) : [...prev, index]);
+          handleIncorrect(index);
         }
       };
 
       const handleNumpadTap = (num) => {
-        if (correctAnim || currentQ.pattern !== 'B') return;
-        if (num === currentQ.answer) handleCorrect();
-        else handleIncorrect(-1);
+        if (correctAnim || !currentQ || currentQ.pattern !== 'B') return;
+        if (num === currentQ.answer) {
+          handleCorrect();
+        } else {
+          handleIncorrect(-1);
+        }
       };
 
       if (!currentQ) return null;
+
       const { items, targetIndex } = currentQ;
 
       return (
-        <div className="flex-1 flex flex-col h-full gap-4 relative">
-          <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-xl flex-1 flex flex-col relative border-4 border-sky-200 overflow-hidden">
-            <div className="flex-1 flex flex-col justify-center mb-4 sm:mb-6 min-h-[150px] w-full relative">
-              
-              {correctAnim && (
-                <div className="absolute top-1/2 left-1/2 z-50 pointer-events-none flex flex-col-reverse items-center animate-pop-center drop-shadow-xl" style={{ transform: 'translate(-50%, -50%)' }}>
-                  <ThickDoubleCircle />
-                </div>
-              )}
+        <div className="flex-1 flex flex-col h-full gap-4">
+          <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-xl flex-1 flex flex-col justify-between relative border-4 border-sky-200 overflow-hidden">
 
+            {/* イラスト列エリア */}
+            <div className="flex-1 flex flex-col justify-center mb-2 sm:mb-4 min-h-[140px] w-full relative">
               <div className="flex justify-between text-base sm:text-lg font-black text-slate-500 mb-2 px-4">
                 <span className="bg-sky-100 px-3 py-1 rounded-lg">← まえ</span>
                 <span className="bg-sky-100 px-3 py-1 rounded-lg">うしろ →</span>
               </div>
-              
-              <div className={`flex flex-nowrap justify-around items-center w-full bg-slate-50 py-6 sm:py-8 px-2 sm:px-4 rounded-2xl border-2 border-slate-100 overflow-hidden ${animatingEmojiIndex === -1 ? 'animate-shake' : ''}`}>
+
+              <div ref={rowRef} className={`relative flex flex-nowrap justify-around items-center w-full bg-slate-50 p-2 sm:p-4 rounded-2xl border-2 border-slate-100 overflow-visible ${animatingEmojiIndex === -1 ? 'animate-shake' : ''}`}>
                 {items.map((emoji, idx) => {
                   const sizeVal = Math.min(100 / items.length, 12);
-                  const iconSizeStyle = { width: `min(4rem, ${sizeVal + 1}vw)`, height: `min(4rem, ${sizeVal + 1}vw)` };
-                  
                   return (
-                    <div 
-                      key={idx} 
+                    <div
+                      key={idx}
                       onClick={() => handleEmojiTap(idx)}
-                      className={`relative cursor-pointer transition-transform hover:scale-105 active:scale-95 flex-1 flex justify-center items-center ${animatingEmojiIndex === idx ? 'animate-shake' : ''}`}
+                      className={`
+                        relative cursor-pointer transition-transform hover:scale-105 active:scale-95 flex-1 flex justify-center
+                        ${animatingEmojiIndex === idx ? 'animate-shake' : ''}
+                      `}
                     >
                       {useBlocks ? (
-                        <div className="bg-white border sm:border-2 border-slate-300 rounded shadow-sm flex items-center justify-center" style={iconSizeStyle}>
-                          {currentQ.pattern === 'B' && idx === targetIndex ? 
-                            <div className="w-[60%] h-[60%] rounded-full bg-orange-500" /> : 
+                        <div
+                          className="bg-white border sm:border-2 border-slate-300 rounded shadow-sm flex items-center justify-center"
+                          style={{ width: `min(3.5rem, ${sizeVal}vw)`, height: `min(3.5rem, ${sizeVal}vw)` }}
+                        >
+                          {currentQ.pattern === 'B' && idx === targetIndex ? (
+                            <div className="w-[60%] h-[60%] rounded-full bg-orange-500" />
+                          ) : (
                             <div className="w-[60%] h-[60%] bg-blue-500" />
-                          }
+                          )}
                         </div>
                       ) : (
-                        <div className="drop-shadow-md flex items-center justify-center leading-none" style={{ fontSize: `min(4rem, ${sizeVal + 1}vw)` }}>
+                        <div
+                          className="drop-shadow-md whitespace-nowrap leading-none"
+                          style={{ fontSize: `min(4rem, ${sizeVal + 1}vw)` }}
+                        >
                           {emoji}
-                        </div>
-                      )}
-                      
-                      {(markedEmojis.includes(idx) || (correctAnim && currentQ.pattern === 'A' && idx === currentQ.answer)) && (
-                        <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
-                          <div className="border-[3px] sm:border-[4px] border-red-500 rounded-full" style={{ width: iconSizeStyle.width, height: iconSizeStyle.height, transform: 'scale(1.2)' }}></div>
                         </div>
                       )}
                     </div>
                   );
                 })}
-              </div>
-            </div>
 
-            <div className="text-center mb-4 sm:mb-6 flex-shrink-0">
-              <p className="text-xl sm:text-2xl font-black text-slate-700 leading-relaxed break-keep px-2">{currentQ.prompt}</p>
-            </div>
-
-            {currentQ.pattern === 'B' && (
-              <div className="flex flex-col gap-2 relative z-20 pb-2">
-                <div className="flex justify-center gap-1 sm:gap-2">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => (
-                    <button key={num} onClick={() => handleNumpadTap(num)} disabled={correctAnim} className="w-8 h-8 sm:w-12 sm:h-12 bg-slate-100 rounded sm:rounded-lg shadow-sm font-bold text-lg sm:text-xl border-b-2 sm:border-b-4 border-slate-300 hover:bg-sky-100 hover:border-sky-300 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center">{num}</button>
-                  ))}
-                </div>
-                <div className="flex justify-center gap-1 sm:gap-2">
-                  {[11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(num => (
-                    <button key={num} onClick={() => handleNumpadTap(num)} disabled={correctAnim} className="w-8 h-8 sm:w-12 sm:h-12 bg-slate-100 rounded sm:rounded-lg shadow-sm font-bold text-lg sm:text-xl border-b-2 sm:border-b-4 border-slate-300 hover:bg-sky-100 hover:border-sky-300 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center">{num}</button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <button onClick={() => setUseBlocks(!useBlocks)} className="absolute top-4 right-4 bg-orange-100 text-orange-600 p-2 rounded-xl font-bold shadow-sm border border-orange-200 hover:bg-orange-200 transition text-sm sm:text-base z-30">
-              {useBlocks ? 'えにもどす' : 'ブロックにする'}
-            </button>
-            
-            <div className="absolute top-4 left-4 flex gap-1 z-30">
-              {[...Array(QUESTIONS_PER_STAGE)].map((_, i) => (
-                <div key={i} className={`w-3 h-3 rounded-full ${i < progress ? 'bg-sky-500' : 'bg-slate-200'}`} />
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    };
-
-    // ==========================================
-    // MINI GAME STAGE (TETRIS)
-    // ==========================================
-    const createRandomPiece = () => {
-      const shapes = [
-        [[1, 1, 1, 1]], [[1, 1], [1, 1]], [[0, 1, 0], [1, 1, 1]], 
-        [[1, 0, 0], [1, 1, 1]], [[0, 0, 1], [1, 1, 1]], [[0, 1, 1], [1, 1, 0]], [[1, 1, 0], [0, 1, 1]]
-      ];
-      const shape = shapes[Math.floor(Math.random() * shapes.length)];
-      const colors = shape.map(row => row.map(cell => cell ? COLORS[Math.floor(Math.random() * COLORS.length)] : null));
-      return { shape, colors, x: Math.floor(BOARD_WIDTH / 2) - Math.floor(shape[0].length / 2), y: 0 };
-    };
-
-    const MiniGameStage = ({ onTimeUp, onQuit, onRetry, addScore, addLines, board, setBoard, soundOn, triggerFly }) => {
-      const [timeLeft, setTimeLeft] = useState(60);
-      const [currentPiece, setCurrentPiece] = useState(createRandomPiece);
-      const [gameState, setGameState] = useState('PLAYING');
-      const [quizData, setQuizData] = useState(null);
-      const [scoreAnim, setScoreAnim] = useState(null);
-      const [showAnswerResult, setShowAnswerResult] = useState(null); // 'CORRECT' or 'WRONG'
-
-      useEffect(() => {
-        if (gameState !== 'PLAYING') return;
-        const timer = setInterval(() => {
-          setTimeLeft(prev => {
-            if (prev <= 1) { clearInterval(timer); onTimeUp(); return 0; }
-            return prev - 1;
-          });
-        }, 1000);
-        return () => clearInterval(timer);
-      }, [gameState, onTimeUp]);
-
-      const checkCollision = useCallback((piece, boardToCheck = board) => {
-        for (let y = 0; y < piece.shape.length; y++) {
-          for (let x = 0; x < piece.shape[y].length; x++) {
-            if (piece.shape[y][x]) {
-              const boardX = piece.x + x;
-              const boardY = piece.y + y;
-              if (boardX < 0 || boardX >= BOARD_WIDTH || boardY >= BOARD_HEIGHT || (boardY >= 0 && boardToCheck[boardY][boardX] !== null)) {
-                return true;
-              }
-            }
-          }
-        }
-        return false;
-      }, [board]);
-
-      const mergePiece = useCallback(() => {
-        const newBoard = board.map(row => [...row]);
-        let merged = false;
-        for (let y = 0; y < currentPiece.shape.length; y++) {
-          for (let x = 0; x < currentPiece.shape[y].length; x++) {
-            if (currentPiece.shape[y][x]) {
-              const boardY = currentPiece.y + y;
-              const boardX = currentPiece.x + x;
-              if (boardY >= 0 && boardY < BOARD_HEIGHT) {
-                newBoard[boardY][boardX] = currentPiece.colors[y][x];
-                merged = true;
-              }
-            }
-          }
-        }
-        if(merged) soundEffects.tick(soundOn);
-
-        let linesToClear = [];
-        for (let y = 0; y < BOARD_HEIGHT; y++) {
-          if (newBoard[y].every(cell => cell !== null)) {
-            linesToClear.push(y);
-          }
-        }
-
-        if (linesToClear.length > 0) {
-          setGameState('QUIZ');
-          
-          const quizzes = linesToClear.map(lineY => {
-            const isFromLeft = Math.random() > 0.5;
-            const targetX = Math.floor(Math.random() * BOARD_WIDTH);
-            const targetColor = newBoard[lineY][targetX];
-            
-            let newOptions = COLORS.slice().sort(() => Math.random() - 0.5).slice(0, 4);
-            if (!newOptions.includes(targetColor)) {
-              newOptions[Math.floor(Math.random() * 4)] = targetColor;
-            }
-
-            return {
-              lineY,
-              prompt: `${isFromLeft ? 'ひだり' : 'みぎ'}から ${isFromLeft ? targetX + 1 : BOARD_WIDTH - targetX} ばんめは なにいろ？`,
-              answer: targetColor,
-              options: newOptions
-            };
-          });
-
-          setQuizData({
-            board: newBoard,
-            quizzes,
-            currentQuizIndex: 0
-          });
-          soundEffects.clear(soundOn);
-        } else {
-          setBoard(newBoard);
-          const nextPiece = createRandomPiece();
-          if (checkCollision(nextPiece, newBoard)) {
-            setGameState('GAMEOVER');
-          } else {
-            setCurrentPiece(nextPiece);
-          }
-        }
-      }, [board, currentPiece, soundOn, setBoard, checkCollision]);
-
-      useEffect(() => {
-        if (gameState !== 'PLAYING') return;
-        const dropTimer = setInterval(() => {
-          const nextPiece = { ...currentPiece, y: currentPiece.y + 1 };
-          if (!checkCollision(nextPiece)) setCurrentPiece(nextPiece);
-          else mergePiece();
-        }, 1500); // 1.5倍ゆっくりに修正
-        return () => clearInterval(dropTimer);
-      }, [currentPiece, gameState, checkCollision, mergePiece]);
-
-      const move = useCallback((dx) => {
-        if (gameState !== 'PLAYING') return;
-        const nextPiece = { ...currentPiece, x: currentPiece.x + dx };
-        if (!checkCollision(nextPiece)) { setCurrentPiece(nextPiece); soundEffects.tick(soundOn); }
-      }, [currentPiece, gameState, checkCollision, soundOn]);
-
-      const rotate = useCallback(() => {
-        if (gameState !== 'PLAYING') return;
-        const rotatedShape = currentPiece.shape[0].map((_, i) => currentPiece.shape.map(row => row[i]).reverse());
-        const rotatedColors = currentPiece.colors[0].map((_, i) => currentPiece.colors.map(row => row[i]).reverse());
-        const nextPiece = { ...currentPiece, shape: rotatedShape, colors: rotatedColors };
-        if (!checkCollision(nextPiece)) { setCurrentPiece(nextPiece); soundEffects.tick(soundOn); }
-      }, [currentPiece, gameState, checkCollision, soundOn]);
-
-      const moveDown = useCallback(() => {
-        if (gameState !== 'PLAYING') return;
-        const nextPiece = { ...currentPiece, y: currentPiece.y + 1 };
-        if (!checkCollision(nextPiece)) {
-          setCurrentPiece(nextPiece);
-          soundEffects.tick(soundOn);
-        } else {
-          mergePiece();
-        }
-      }, [currentPiece, gameState, checkCollision, mergePiece, soundOn]);
-
-      useEffect(() => {
-        const handleKeyDown = (e) => {
-          if (gameState !== 'PLAYING') return;
-          switch (e.key) {
-            case 'ArrowLeft':
-              e.preventDefault();
-              move(-1);
-              break;
-            case 'ArrowRight':
-              e.preventDefault();
-              move(1);
-              break;
-            case 'ArrowDown':
-              e.preventDefault();
-              moveDown();
-              break;
-            case 'ArrowUp':
-            case ' ': // Spaceキーでも回転できるように追加
-              e.preventDefault();
-              rotate();
-              break;
-          }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-      }, [gameState, move, moveDown, rotate]);
-
-      const handleQuizAnswer = (color) => {
-        if (scoreAnim) return;
-        const currentQuiz = quizData.quizzes[quizData.currentQuizIndex];
-        const isCorrect = (color === currentQuiz.answer);
-        const combo = quizData.currentQuizIndex + 1; // 1段目=1, 2段目=2...
-
-        setScoreAnim(true);
-
-        const baseScore = isCorrect ? 200 : 100;
-        const gainedScore = baseScore * combo; // コンボ数に応じてポイント倍増
-        const lineText = combo === 1 ? '1れつ' : `${combo}だん`;
-
-        if (isCorrect) {
-          soundEffects.correct(soundOn);
-          triggerFly('score', `+${gainedScore}pt`);
-          setShowAnswerResult('CORRECT');
-        } else {
-          // 不正解時のブー音や✖表示を削除。ポイントだけ加算して進む。
-          triggerFly('score', `+${gainedScore}pt`);
-        }
-
-        // ポイントのアニメーション（1.8秒）終了後に次の処理へ
-        setTimeout(() => {
-          addScore(gainedScore);
-          soundEffects.pop(soundOn); // スコア増加時の効果音
-          
-          // 列のアニメーションを開始
-          triggerFly('lines', lineText);
-          
-          // 列のアニメーション（1.8秒）終了後
-          setTimeout(() => {
-            addLines(1); // 内部的なクリアライン数は1つずつ増やす
-            soundEffects.pop(soundOn); // 列増加時の効果音
-            
-            // 少し間を置いてから次の問題またはプレイ再開へ
-            setTimeout(() => {
-              setScoreAnim(false);
-              setShowAnswerResult(null);
-              
-              if (quizData.currentQuizIndex + 1 < quizData.quizzes.length) {
-                setQuizData(prev => ({ ...prev, currentQuizIndex: prev.currentQuizIndex + 1 }));
-              } else {
-                let newB = [...quizData.board];
-                const lines = quizData.quizzes.map(q => q.lineY);
-                const remainingRows = newB.filter((_, idx) => !lines.includes(idx));
-                const emptyRows = Array(lines.length).fill(Array(BOARD_WIDTH).fill(null));
-                newB = [...emptyRows, ...remainingRows];
-                
-                setBoard(newB);
-                const nextPiece = createRandomPiece();
-                if (checkCollision(nextPiece, newB)) {
-                  setGameState('GAMEOVER');
-                } else {
-                  setCurrentPiece(nextPiece);
-                  setGameState('PLAYING');
-                }
-                setQuizData(null);
-              }
-            }, 600);
-          }, 1800);
-        }, 1800);
-      };
-
-      const renderCell = (color, isHighlight) => (
-        <div className="relative w-full h-full p-[1px]">
-          {isHighlight && (
-            <div className="absolute inset-[-2px] bg-yellow-400 rounded-md sm:rounded-lg animate-pulse blur-[2px] z-0"></div>
-          )}
-          <div className={`relative z-10 w-full h-full rounded-md sm:rounded-lg ${color ? 'shadow-sm border-b-4 border-r-2 border-black/10' : 'border border-slate-200 bg-transparent'}`} style={{ backgroundColor: color || 'transparent' }} />
-        </div>
-      );
-
-      const displayBoard = gameState === 'QUIZ' && quizData ? quizData.board : board;
-      const currentQuizLineY = gameState === 'QUIZ' && quizData ? quizData.quizzes[quizData.currentQuizIndex].lineY : -1;
-
-      return (
-        <div className="flex-1 flex gap-2 sm:gap-4 h-full min-h-0">
-          <div className="flex-1 bg-yellow-50 rounded-3xl p-2 sm:p-4 flex flex-row relative overflow-hidden shadow-inner gap-2 sm:gap-4 min-h-0">
-            <div className="absolute top-2 left-4 text-slate-700 font-bold text-base sm:text-lg z-10 flex items-center gap-2 bg-yellow-200/90 px-4 py-1 rounded-full shadow-sm">
-               残り: {timeLeft}びょう
-            </div>
-
-            <div className="flex-1 flex justify-center items-center h-full pt-10 pb-2 relative min-h-0">
-              
-              {showAnswerResult === 'CORRECT' && (
-                <div className="absolute top-1/2 left-1/2 z-50 pointer-events-none flex flex-col-reverse items-center animate-pop-center drop-shadow-xl" style={{ transform: 'translate(-50%, -50%)' }}>
-                  <ThickDoubleCircle />
-                </div>
-              )}
-              {/* WRONGのアニメーション（✖印）は削除されました */}
-
-              {gameState === 'GAMEOVER' && (
-                <div className="absolute inset-0 bg-black/40 z-50 flex items-center justify-center rounded-2xl backdrop-blur-sm">
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl flex flex-col gap-6 text-center items-center shadow-2xl border-4 border-yellow-300">
-                    <p className="text-2xl sm:text-3xl font-black text-slate-700">ブロックがいっぱい！</p>
-                    <div className="flex gap-4">
-                      <button onClick={onQuit} className="bg-slate-200 hover:bg-slate-300 text-slate-700 px-6 py-3 rounded-full font-bold shadow-md text-lg transition-transform hover:scale-105 active:scale-95">やめる</button>
-                      <button onClick={() => {
-                        setBoard(Array(BOARD_HEIGHT).fill(Array(BOARD_WIDTH).fill(null)));
-                        onRetry();
-                      }} className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-3 rounded-full font-bold shadow-md text-lg transition-transform hover:scale-105 active:scale-95">もういちど</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col items-center justify-center h-full w-full max-w-[280px] sm:max-w-[360px] min-h-0">
-                <div 
-                  className="bg-white border-4 border-yellow-300 grid w-full shrink relative rounded-xl overflow-hidden shadow-md touch-none m-auto"
-                  style={{ aspectRatio: '10/12', gridTemplateColumns: `repeat(${BOARD_WIDTH}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${BOARD_HEIGHT}, minmax(0, 1fr))` }}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    if (gameState !== 'PLAYING') return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const x = e.clientX - rect.left;
-                    const y = e.clientY - rect.top;
-                    const w = rect.width;
-                    const h = rect.height;
-                    
-                    // アイテムの現在のサイズ・位置を計算して回転判定に使用
-                    const cellW = w / BOARD_WIDTH;
-                    const cellH = h / BOARD_HEIGHT;
-                    let pMinX = BOARD_WIDTH, pMaxX = 0, pMinY = BOARD_HEIGHT, pMaxY = 0;
-                    for (let r = 0; r < currentPiece.shape.length; r++) {
-                      for (let c = 0; c < currentPiece.shape[r].length; c++) {
-                        if (currentPiece.shape[r][c]) {
-                          pMinX = Math.min(pMinX, c); pMaxX = Math.max(pMaxX, c);
-                          pMinY = Math.min(pMinY, r); pMaxY = Math.max(pMaxY, r);
-                        }
-                      }
-                    }
-                    // タッチしやすくするため0.5マス分の余裕を持たせる
-                    const padX = cellW * 0.5;
-                    const padY = cellH * 0.5;
-                    const pLeft = (currentPiece.x + pMinX) * cellW - padX;
-                    const pRight = (currentPiece.x + pMaxX + 1) * cellW + padX;
-                    const pTop = (currentPiece.y + pMinY) * cellH - padY;
-                    const pBottom = (currentPiece.y + pMaxY + 1) * cellH + padY;
-                    
-                    if (x >= pLeft && x <= pRight && y >= pTop && y <= pBottom) {
-                      rotate();
-                    } else if (y > h * 0.7) {
-                      moveDown();
-                    } else if (x < w * 0.3) {
-                      move(-1);
-                    } else if (x > w * 0.7) {
-                      move(1);
-                    }
-                  }}
-                >
-                  {displayBoard.map((row, y) => row.map((cell, x) => (
-                    <div key={`cell-${x}-${y}`} className="p-[1px]">{renderCell(cell, y === currentQuizLineY)}</div>
-                  )))}
-                  
-                  {gameState === 'PLAYING' && currentPiece.shape.map((row, y) => row.map((cell, x) => {
-                    if (!cell) return null;
-                    const boardY = currentPiece.y + y;
-                    if (boardY < 0) return null;
-                    return (
-                      <div key={`piece-${x}-${y}`} className="absolute p-[2px]" style={{ width: `${100 / BOARD_WIDTH}%`, height: `${100 / BOARD_HEIGHT}%`, left: `${(currentPiece.x + x) * (100 / BOARD_WIDTH)}%`, top: `${boardY * (100 / BOARD_HEIGHT)}%` }}>
-                        {renderCell(currentPiece.colors[y][x])}
-                      </div>
-                    );
-                  }))}
-                </div>
-
-                {gameState === 'PLAYING' && (
-                  <div className="flex flex-col gap-1 sm:gap-2 items-center w-full mt-2 shrink-0">
-                    <div className="flex w-full justify-between gap-1 sm:gap-2">
-                      <button onClick={() => move(-1)} className="flex-1 h-10 sm:h-12 bg-white active:bg-yellow-300 text-yellow-900 rounded-lg flex justify-center items-center shadow-md border-b-4 border-yellow-200 active:border-b-0 active:translate-y-1 transition-all"><ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" /></button>
-                      <button onClick={rotate} className="flex-1 h-10 sm:h-12 bg-white active:bg-yellow-300 text-yellow-900 rounded-lg flex justify-center items-center shadow-md border-b-4 border-yellow-200 active:border-b-0 active:translate-y-1 transition-all"><RefreshCw className="w-5 h-5 sm:w-6 sm:h-6" /></button>
-                      <button onClick={() => move(1)} className="flex-1 h-10 sm:h-12 bg-white active:bg-yellow-300 text-yellow-900 rounded-lg flex justify-center items-center shadow-md border-b-4 border-yellow-200 active:border-b-0 active:translate-y-1 transition-all"><ArrowRight className="w-5 h-5 sm:w-6 sm:h-6" /></button>
-                    </div>
-                    <button onClick={moveDown} className="w-full h-10 sm:h-12 bg-orange-400 hover:bg-orange-500 active:bg-orange-600 text-white rounded-lg flex justify-center items-center shadow-md border-b-4 border-orange-600 active:border-b-0 active:translate-y-1 transition-all"><ArrowDown className="w-6 h-6 sm:w-8 sm:h-8" /></button>
+                {/* 正解時の◎（イラスト列のY座標に合わせる） */}
+                {correctAnim && (
+                  <div className="absolute top-1/2 left-1/2 z-40 pointer-events-none flex flex-col items-center animate-pop-center" style={{ transform: 'translate(-50%, -50%)' }}>
+                    <ThickDoubleCircle />
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex-1 max-w-[320px] flex flex-col justify-center h-full pt-8 ml-0 sm:ml-4">
-              {gameState === 'QUIZ' && quizData ? (
-                <div className="bg-white rounded-2xl p-4 sm:p-5 w-full shadow-xl text-center relative border-4 border-yellow-200">
-                  <p className="text-lg sm:text-2xl font-black text-slate-700 mb-4 sm:mb-5 leading-tight">{quizData.quizzes[quizData.currentQuizIndex].prompt}</p>
-                  <div className="grid grid-cols-4 gap-2 sm:gap-3">
-                    {quizData.quizzes[quizData.currentQuizIndex].options.map((col, idx) => (
-                      <button key={idx} onClick={() => handleQuizAnswer(col)} disabled={scoreAnim} className="aspect-square w-full rounded-xl shadow-sm border-4 border-slate-100 hover:scale-105 active:scale-95 transition-transform" style={{ backgroundColor: col }} />
-                    ))}
-                  </div>
+            {/* 問題文 */}
+            <div className="text-center mb-3 sm:mb-4 flex-shrink-0">
+              <p className="text-xl sm:text-3xl font-black text-slate-700 leading-relaxed break-keep px-2">
+                {currentQ.prompt}
+              </p>
+            </div>
+
+            {/* 数字ボタン（パターンB） */}
+            {currentQ.pattern === 'B' && (
+              <div className="flex flex-col gap-2 relative z-20 pb-2">
+                <div className="flex justify-center gap-1 sm:gap-2">
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => (
+                    <button
+                      key={num}
+                      onClick={() => handleNumpadTap(num)}
+                      disabled={correctAnim}
+                      className="w-8 h-8 sm:w-12 sm:h-12 bg-slate-100 rounded sm:rounded-lg shadow-sm font-bold text-lg sm:text-xl border-b-2 sm:border-b-4 border-slate-300 hover:bg-sky-100 hover:border-sky-300 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center"
+                    >
+                      {num}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <div className="bg-yellow-100/60 rounded-2xl p-3 sm:p-4 text-center text-yellow-800 font-bold text-sm sm:text-base border-2 border-yellow-200 flex flex-col gap-2 shadow-sm w-full max-w-[250px] mx-auto">
-                  <p className="mb-2 text-base sm:text-lg">👆 さわってあそぶ</p>
-                  <p className="bg-white/50 py-1 rounded-lg">🔁 ブロックをさわる ＝ かいてん</p>
-                  <p className="bg-white/50 py-1 rounded-lg">👈👉 左右 ＝ いどう</p>
-                  <p className="bg-white/50 py-1 rounded-lg">👇 下 ＝ すこしおとす</p>
+                <div className="flex justify-center gap-1 sm:gap-2">
+                  {[11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(num => (
+                    <button
+                      key={num}
+                      onClick={() => handleNumpadTap(num)}
+                      disabled={correctAnim}
+                      className="w-8 h-8 sm:w-12 sm:h-12 bg-slate-100 rounded sm:rounded-lg shadow-sm font-bold text-lg sm:text-xl border-b-2 sm:border-b-4 border-slate-300 hover:bg-sky-100 hover:border-sky-300 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center"
+                    >
+                      {num}
+                    </button>
+                  ))}
                 </div>
-              )}
+              </div>
+            )}
+
+            {/* ブロック切り替えボタン */}
+            <button
+              onClick={() => setUseBlocks(!useBlocks)}
+              className="absolute top-4 right-4 bg-orange-100 text-orange-600 p-2 rounded-xl font-bold shadow-sm border border-orange-200 hover:bg-orange-200 transition text-sm sm:text-base z-30"
+            >
+              {useBlocks ? 'えにもどす' : 'ブロックにする'}
+            </button>
+
+            {/* ステージ進行ドット */}
+            <div className="absolute top-4 left-4 flex gap-1.5 z-30">
+              {[...Array(QUESTIONS_PER_STAGE)].map((_, i) => (
+                <div key={i} className={`w-3.5 h-3.5 rounded-full ${i < progress ? 'bg-sky-500' : 'bg-slate-200'}`} />
+              ))}
             </div>
           </div>
         </div>
       );
-    };
+    }
+
+    // ==========================================
+    // BONUS PANEL STAGE (色パネル並べゲーム)
+    // ==========================================
+    function BonusPanelStage({ onComplete, addScore, soundOn, triggerFly }) {
+      const [tasks, setTasks] = useState([]);
+      const [placedPanels, setPlacedPanels] = useState(Array(BONUS_SLOTS_COUNT).fill(null));
+      const [dragging, setDragging] = useState(null); // { colorObj, x, y }
+      const [hoveredSlot, setHoveredSlot] = useState(null);
+      const [rejectedSlot, setRejectedSlot] = useState(null); // { idx, colorObj, key }
+      const [isCleared, setIsCleared] = useState(false);
+
+      const slotRefs = useRef([]);
+      const timersRef = useRef([]);
+      const slotsAreaRef = useRef(null);
+
+      // ボーナスステージ開始時に3つの指令を生成
+      useEffect(() => {
+        const shuffledSlots = Array.from({ length: BONUS_SLOTS_COUNT }, (_, i) => i)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 3);
+        const shuffledColors = [...PANEL_COLORS]
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 3);
+
+        const generatedTasks = shuffledSlots.map((slotIdx, i) => {
+          const isFromFront = Math.random() > 0.5;
+          const posNum = isFromFront ? slotIdx + 1 : BONUS_SLOTS_COUNT - slotIdx;
+          return {
+            id: i,
+            targetIndex: slotIdx,
+            colorObj: shuffledColors[i],
+            text: `を ${isFromFront ? 'まえ' : 'うしろ'}から ${posNum}ばんめ。`,
+            done: false
+          };
+        });
+
+        setTasks(generatedTasks);
+        setPlacedPanels(Array(BONUS_SLOTS_COUNT).fill(null));
+        setIsCleared(false);
+      }, []);
+
+      useEffect(() => {
+        return () => {
+          timersRef.current.forEach(clearTimeout);
+          timersRef.current = [];
+        };
+      }, []);
+
+      // ポインター座標から該当する枠インデックスを判定
+      const getSlotIndexAtPoint = useCallback((clientX, clientY) => {
+        for (let i = 0; i < BONUS_SLOTS_COUNT; i++) {
+          const el = slotRefs.current[i];
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          const pad = 8;
+          if (
+            clientX >= rect.left - pad &&
+            clientX <= rect.right + pad &&
+            clientY >= rect.top - pad &&
+            clientY <= rect.bottom + pad
+          ) {
+            return i;
+          }
+        }
+        return null;
+      }, []);
+
+      // ドラッグ中のポインターイベント監視
+      useEffect(() => {
+        if (!dragging) return;
+
+        const handlePointerMove = (e) => {
+          e.preventDefault();
+          const x = e.clientX;
+          const y = e.clientY;
+          setDragging(prev => (prev ? { ...prev, x, y } : null));
+          setHoveredSlot(getSlotIndexAtPoint(x, y));
+        };
+
+        const handlePointerUp = (e) => {
+          e.preventDefault();
+          const dropIdx = getSlotIndexAtPoint(e.clientX, e.clientY);
+          const colorObj = dragging.colorObj;
+          setDragging(null);
+          setHoveredSlot(null);
+
+          if (dropIdx === null || isCleared) return;
+
+          // 未達成の指令と一致するか確認
+          const matchTaskIdx = tasks.findIndex(
+            t => !t.done && t.targetIndex === dropIdx && t.colorObj.id === colorObj.id
+          );
+
+          if (matchTaskIdx !== -1 && placedPanels[dropIdx] === null) {
+            // 正しい位置 → 吸着
+            soundEffects.tick(soundOn);
+            const nextPlaced = [...placedPanels];
+            nextPlaced[dropIdx] = colorObj;
+            setPlacedPanels(nextPlaced);
+
+            const nextTasks = tasks.map((t, idx) =>
+              idx === matchTaskIdx ? { ...t, done: true } : t
+            );
+            setTasks(nextTasks);
+
+            // 3つすべて揃ったら自動で正解
+            if (nextTasks.every(t => t.done)) {
+              setIsCleared(true);
+              soundEffects.correct(soundOn);
+              let startTop = '20%';
+              if (slotsAreaRef.current) {
+                const rect = slotsAreaRef.current.getBoundingClientRect();
+                const centerY = rect.top + rect.height / 2;
+                startTop = `${Math.max(64, centerY - 130)}px`;
+              }
+              triggerFly('score', '+100pt', startTop);
+
+              const t1 = setTimeout(() => {
+                addScore(100);
+                soundEffects.pop(soundOn);
+              }, 1800);
+
+              const t2 = setTimeout(() => {
+                onComplete();
+              }, 2500);
+
+              timersRef.current.push(t1, t2);
+            }
+          } else {
+            // 正しくない位置 → ぶるっと震えてはじく
+            soundEffects.wrong(soundOn);
+            setRejectedSlot({ idx: dropIdx, colorObj, key: Date.now() });
+            setTimeout(() => {
+              setRejectedSlot(prev => (prev && prev.idx === dropIdx ? null : prev));
+            }, 460);
+          }
+        };
+
+        window.addEventListener('pointermove', handlePointerMove, { passive: false });
+        window.addEventListener('pointerup', handlePointerUp, { passive: false });
+        window.addEventListener('pointercancel', handlePointerUp, { passive: false });
+
+        return () => {
+          window.removeEventListener('pointermove', handlePointerMove);
+          window.removeEventListener('pointerup', handlePointerUp);
+          window.removeEventListener('pointercancel', handlePointerUp);
+        };
+      }, [dragging, tasks, placedPanels, isCleared, soundOn, getSlotIndexAtPoint, triggerFly, addScore, onComplete]);
+
+      const startDrag = (e, colorObj) => {
+        if (isCleared) return;
+        e.preventDefault();
+        setDragging({ colorObj, x: e.clientX, y: e.clientY });
+      };
+
+      return (
+        <div className="flex-1 flex flex-col h-full">
+          <div className="bg-orange-50 rounded-3xl p-3 sm:p-5 shadow-xl flex-1 flex flex-col justify-between relative border-4 border-orange-300 overflow-hidden select-none">
+
+            {/* 指令エリア（3つ） */}
+            <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border-2 border-orange-200 flex flex-wrap justify-center items-center gap-x-6 gap-y-2 z-10">
+              {tasks.map((task) => (
+                <div
+                  key={task.id}
+                  className={`flex items-center gap-2 text-lg sm:text-2xl font-black transition-opacity ${
+                    task.done ? 'opacity-40 line-through text-slate-400' : 'text-slate-700'
+                  }`}
+                >
+                  <span
+                    className="inline-block w-7 h-7 sm:w-9 sm:h-9 rounded-lg border-b-4 shadow-sm shrink-0"
+                    style={{
+                      backgroundColor: task.colorObj.bg,
+                      borderColor: task.colorObj.border
+                    }}
+                  />
+                  <span>{task.text}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* 中央：10個の枠（面取り正方形） */}
+            <div ref={slotsAreaRef} className="flex-1 flex flex-col justify-center my-2 relative">
+              <div className="flex justify-between text-base sm:text-lg font-black text-orange-700 mb-2 px-2">
+                <span className="bg-orange-200/80 px-3 py-1 rounded-lg">← まえ</span>
+                <span className="bg-orange-200/80 px-3 py-1 rounded-lg">うしろ →</span>
+              </div>
+
+              <div className="grid grid-cols-10 gap-1.5 sm:gap-3 bg-white/80 p-2 sm:p-4 rounded-2xl border-2 border-orange-200 shadow-inner">
+                {Array.from({ length: BONUS_SLOTS_COUNT }).map((_, idx) => {
+                  const placed = placedPanels[idx];
+                  const isHovered = hoveredSlot === idx && dragging;
+                  const isRejected = rejectedSlot && rejectedSlot.idx === idx;
+                  return (
+                    <div
+                      key={idx}
+                      ref={(el) => (slotRefs.current[idx] = el)}
+                      className={`aspect-square rounded-xl border-2 sm:border-4 flex items-center justify-center relative transition-all ${
+                        isHovered
+                          ? 'border-orange-500 bg-orange-100 scale-105'
+                          : 'border-dashed border-slate-300 bg-slate-50'
+                      }`}
+                    >
+                      {placed && (
+                        <div
+                          className="w-full h-full rounded-lg border-b-4 shadow-md animate-snap"
+                          style={{
+                            backgroundColor: placed.bg,
+                            borderColor: placed.border
+                          }}
+                        />
+                      )}
+
+                      {isRejected && (
+                        <div
+                          key={rejectedSlot.key}
+                          className="absolute inset-0 rounded-lg border-b-4 shadow-md animate-reject pointer-events-none z-20"
+                          style={{
+                            backgroundColor: rejectedSlot.colorObj.bg,
+                            borderColor: rejectedSlot.colorObj.border
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 3つ全て揃ったときの赤◎ */}
+              {isCleared && (
+                <div
+                  className="absolute top-1/2 left-1/2 z-40 pointer-events-none flex flex-col items-center animate-pop-center"
+                  style={{ transform: 'translate(-50%, -50%)' }}
+                >
+                  <ThickDoubleCircle />
+                </div>
+              )}
+            </div>
+
+            {/* 下部：5色の無限に重なったパネル */}
+            <div className="flex justify-center items-center gap-4 sm:gap-8 pb-2 pt-1 z-10">
+              {PANEL_COLORS.map((colorObj) => (
+                <div
+                  key={colorObj.id}
+                  onPointerDown={(e) => startDrag(e, colorObj)}
+                  className="relative w-12 h-12 sm:w-16 sm:h-16 cursor-grab active:cursor-grabbing touch-none"
+                >
+                  {/* 重なり表現（下2枚） */}
+                  <div
+                    className="absolute inset-0 rounded-xl translate-y-2 translate-x-1 opacity-90"
+                    style={{ backgroundColor: colorObj.stack2 }}
+                  />
+                  <div
+                    className="absolute inset-0 rounded-xl translate-y-1 translate-x-0.5 opacity-95"
+                    style={{ backgroundColor: colorObj.stack1 }}
+                  />
+                  {/* 一番上のパネル */}
+                  <div
+                    className="absolute inset-0 rounded-xl border-b-4 shadow-md hover:-translate-y-1 transition-transform"
+                    style={{
+                      backgroundColor: colorObj.bg,
+                      borderColor: colorObj.border
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* ドラッグ中の浮遊パネル */}
+          {dragging && (
+            <div
+              className="fixed pointer-events-none z-50 w-14 h-14 sm:w-20 sm:h-20 rounded-xl border-b-4 shadow-2xl opacity-95"
+              style={{
+                left: dragging.x,
+                top: dragging.y,
+                transform: 'translate(-50%, -50%) scale(1.1)',
+                backgroundColor: dragging.colorObj.bg,
+                borderColor: dragging.colorObj.border
+              }}
+            />
+          )}
+        </div>
+      );
+    }
 
     // ==========================================
     // MAIN APP
     // ==========================================
-    const App = () => {
+    function App() {
       const [mode, setMode] = useState('START');
       const [questionMode, setQuestionMode] = useState('MIX');
-      const [gameBoard, setGameBoard] = useState(Array(BOARD_HEIGHT).fill(Array(BOARD_WIDTH).fill(null)));
       const [score, setScore] = useState(0);
-      const [linesCleared, setLinesCleared] = useState(0);
+      const [clearedStages, setClearedStages] = useState(0);
       const [stageProgress, setStageProgress] = useState(0);
       const [soundOn, setSoundOn] = useState(true);
       const [flyingItems, setFlyingItems] = useState([]);
@@ -748,91 +787,139 @@
       const [linesBump, setLinesBump] = useState(false);
 
       useEffect(() => {
-        if (linesCleared >= 10) setMode('CLEAR');
-      }, [linesCleared]);
-
-      useEffect(() => {
         if (score > 0) { setScoreBump(true); setTimeout(() => setScoreBump(false), 300); }
       }, [score]);
 
       useEffect(() => {
-        if (linesCleared > 0) { setLinesBump(true); setTimeout(() => setLinesBump(false), 300); }
-      }, [linesCleared]);
+        if (clearedStages > 0) { setLinesBump(true); setTimeout(() => setLinesBump(false), 300); }
+      }, [clearedStages]);
 
       const handleStart = (qMode) => {
         setQuestionMode(qMode);
-        // スコアと列は維持するためリセットしない
+        // スコアとクリア数は維持するためリセットしない
         setStageProgress(0);
-        setGameBoard(Array(BOARD_HEIGHT).fill(Array(BOARD_WIDTH).fill(null)));
         setMode('MATH');
       };
 
-      const triggerFly = (type, text) => {
+      const handleMathStageComplete = () => {
+        const nextCleared = clearedStages + 1;
+        setClearedStages(nextCleared);
+        if (nextCleared >= CLEARS_TO_GOAL) {
+          // ステージ5が終わったら豪華な音を鳴らしてすぐに賞状を表示
+          soundEffects.fanfare(soundOn);
+          setMode('CLEAR');
+        } else {
+          // ステージ1〜4が終わったらボーナスステージへ
+          soundEffects.pop(soundOn);
+          setMode('GAME');
+        }
+      };
+
+      const handleBonusComplete = () => {
+        setMode('MATH');
+      };
+
+      const triggerFly = (type, text, startTop) => {
         const id = Date.now() + Math.random();
-        setFlyingItems(prev => [...prev, { id, type, text }]);
+        setFlyingItems(prev => [...prev, { id, type, text, startTop }]);
         setTimeout(() => {
           setFlyingItems(prev => prev.filter(item => item.id !== id));
-        }, 1800); // 表示時間を延長
+        }, 1900);
       };
 
       const takeScreenshot = () => {
         const target = document.getElementById('certificate-area');
-        if (!target) return;
-        html2canvas(target, { backgroundColor: '#f0f9ff' }).then(canvas => {
+        if (!target || typeof html2canvas === 'undefined') return;
+        html2canvas(target, {
+          scale: 2,
+          backgroundColor: null,
+          onclone: (clonedDoc) => {
+            // html2canvasでの日本語Webフォント描画時の下ずれを補正
+            const scoreEl = clonedDoc.getElementById('certificate-score-text');
+            if (scoreEl) {
+              scoreEl.style.position = 'relative';
+              scoreEl.style.top = '-0.26em';
+            }
+          }
+        }).then(canvas => {
           const link = document.createElement('a');
           link.download = 'nambanme_clear.png';
           link.href = canvas.toDataURL('image/png');
           link.click();
+        }).catch(err => {
+          console.error('Screenshot failed:', err);
         });
       };
 
-      const todayStr = `${new Date().getFullYear()}ねん ${new Date().getMonth() + 1}がつ ${new Date().getDate()}にち`;
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}ねん ${now.getMonth() + 1}がつ ${now.getDate()}にち`;
 
       return (
-        <div className="fixed inset-0 bg-slate-900 flex justify-center items-center overflow-hidden font-sans text-slate-800 touch-manipulation select-none">
-          <div className="w-full h-full bg-sky-100 flex flex-col items-center relative aspect-video max-w-[177.78vh] max-h-[56.25vw] shadow-2xl">
-            
-            {/* Flying Animations Layer */}
-            {flyingItems.map(item => (
-              <div key={item.id} className={`text-2xl sm:text-4xl font-black text-orange-500 drop-shadow-md bg-white/90 px-4 py-2 rounded-full whitespace-nowrap ${item.type === 'score' ? 'fly-anim-score' : 'fly-anim-lines'}`}>
-                {item.text}
-              </div>
-            ))}
+        <div className="fixed inset-0 bg-slate-900 flex justify-center items-center overflow-hidden text-slate-800 touch-manipulation select-none">
+          {/* 吸い込みアニメーション用オーバーレイ */}
+          {flyingItems.map(item => (
+            <div
+              key={item.id}
+              style={item.startTop ? { '--start-top': item.startTop } : undefined}
+              className={`${item.type === 'score' ? 'fly-anim-score text-orange-500' : 'fly-anim-lines text-green-500'} text-3xl sm:text-5xl font-black drop-shadow-[0_3px_3px_rgba(255,255,255,0.95)]`}
+            >
+              {item.text}
+            </div>
+          ))}
 
-            <div className="w-full bg-white shadow-md rounded-b-3xl p-2 sm:p-4 flex justify-between items-center z-10 px-2 sm:px-8">
-              <div className="flex items-center gap-1 sm:gap-2 text-lg sm:text-xl font-extrabold text-sky-600 shrink-0">
-                <Star className="text-yellow-400 w-5 h-5 sm:w-8 sm:h-8" />
-                <span className="hidden sm:inline">なんばんめ</span>
-                {mode !== 'START' && mode !== 'CLEAR' && (
-                  <button onClick={() => setMode('START')} className="ml-1 sm:ml-2 bg-sky-100 hover:bg-sky-200 text-sky-700 px-2 sm:px-4 py-1 rounded-full text-xs sm:text-sm font-bold shadow-sm transition-transform active:scale-95 border border-sky-300 whitespace-nowrap">
+          {/* 16:9 アプリコンテナ */}
+          <div className="w-full h-full bg-sky-100 flex flex-col items-center relative aspect-video max-w-[177.78vh] max-h-[56.25vw] shadow-2xl overflow-hidden">
+
+            {/* ヘッダー */}
+            <div className="w-full bg-white shadow-md rounded-b-3xl p-2 sm:p-3 flex justify-between items-center z-20 px-3 sm:px-6 gap-2">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="flex items-center gap-1.5 text-base sm:text-xl font-extrabold text-sky-600 shrink-0">
+                  <Star className="text-yellow-400 fill-yellow-400 w-5 h-5 sm:w-7 sm:h-7" />
+                  <span>なんばんめ</span>
+                </div>
+                {(mode === 'MATH' || mode === 'GAME') && (
+                  <button
+                    onClick={() => setMode('START')}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm border border-slate-300 shadow-sm transition-colors whitespace-nowrap"
+                  >
                     もんだいをかえる
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-1 sm:gap-4 shrink-0">
+
+              <div className="flex items-center gap-1 sm:gap-3 shrink-0">
                 <button onClick={() => setSoundOn(!soundOn)} className="p-1 sm:p-2 bg-slate-100 rounded-full hover:bg-slate-200 transition-colors">
                   {soundOn ? <Volume2 className="text-slate-600 w-5 h-5 sm:w-6 sm:h-6" /> : <VolumeX className="text-slate-400 w-5 h-5 sm:w-6 sm:h-6" />}
                 </button>
                 <div className={`bg-yellow-100 text-yellow-800 px-2 sm:px-3 py-1 rounded-full font-bold shadow-sm border border-yellow-300 text-xs sm:text-base whitespace-nowrap ${scoreBump ? 'animate-bump bg-yellow-200' : ''}`}>
                   ★ <RollingNumber value={score} /> pt
                 </div>
+                {(mode === 'MATH' || mode === 'GAME') && (
+                  <div className={`px-2 sm:px-3 py-1 rounded-full font-bold shadow-sm border text-xs sm:text-base whitespace-nowrap ${
+                    mode === 'GAME'
+                      ? 'bg-orange-100 text-orange-800 border-orange-300'
+                      : 'bg-sky-100 text-sky-800 border-sky-300'
+                  }`}>
+                    {mode === 'GAME' ? 'ボーナス' : `ステージ${Math.min(clearedStages + 1, CLEARS_TO_GOAL)}`}
+                  </div>
+                )}
                 <div className={`bg-green-100 text-green-800 px-2 sm:px-3 py-1 rounded-full font-bold shadow-sm border border-green-300 text-xs sm:text-base whitespace-nowrap ${linesBump ? 'animate-bump bg-green-200' : ''}`}>
-                  れつ: <RollingNumber value={linesCleared} />/10
+                  クリア: <RollingNumber value={clearedStages} />/{CLEARS_TO_GOAL}
                 </div>
               </div>
             </div>
 
             <div className="flex-1 w-full relative flex flex-col p-2 sm:p-4 overflow-hidden">
               {mode === 'START' && (
-                <div className="flex-1 flex flex-col items-center justify-center pt-8">
-                  <h1 className="text-6xl sm:text-8xl font-black text-sky-600 mb-6 drop-shadow-md text-center tracking-widest" style={{ fontWeight: 900 }}>
+                <div className="flex-1 flex flex-col items-center justify-center pt-4">
+                  <h1 className="text-5xl sm:text-8xl font-black text-sky-600 mb-4 sm:mb-6 drop-shadow-md text-center tracking-widest" style={{ fontWeight: 900 }}>
                     なんばんめ
                   </h1>
-                  <p className="text-xl sm:text-2xl text-slate-600 mb-10 font-bold text-center leading-relaxed">
-                    ブロックをならべて 10れつそろえたらゴール！
+                  <p className="text-lg sm:text-2xl text-slate-600 mb-6 sm:mb-10 font-bold text-center leading-relaxed">
+                    ステージ{CLEARS_TO_GOAL}まで クリアしたら ゴール！
                   </p>
                   
-                  <div className="flex flex-wrap justify-center gap-4 px-4 w-full max-w-5xl">
+                  <div className="flex flex-wrap justify-center gap-3 sm:gap-4 px-4 w-full max-w-5xl">
                     <button onClick={() => handleStart('TAP')} className="flex-1 min-w-[120px] bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white font-bold py-3 sm:py-4 px-2 rounded-2xl shadow-lg transform transition hover:-translate-y-1 active:translate-y-1 flex flex-col items-center justify-center gap-1 border-b-4 border-pink-700">
                       <span className="text-sm sm:text-base">○ばんめは</span><span className="text-xl sm:text-2xl">どれ？</span>
                     </button>
@@ -853,49 +940,54 @@
               )}
 
               {mode === 'MATH' && (
-                <MathStage onComplete={() => setMode('GAME')} addScore={p => setScore(s => s + p)} progress={stageProgress} setProgress={setStageProgress} soundOn={soundOn} triggerFly={triggerFly} questionMode={questionMode} />
+                <MathStage onComplete={handleMathStageComplete} addScore={p => setScore(s => s + p)} progress={stageProgress} setProgress={setStageProgress} soundOn={soundOn} triggerFly={triggerFly} questionMode={questionMode} />
               )}
               
               {mode === 'GAME' && (
-                <MiniGameStage onTimeUp={() => setMode('MATH')} onQuit={() => setMode('START')} onRetry={() => setMode('MATH')} addScore={p => setScore(s => s + p)} addLines={l => setLinesCleared(c => c + l)} board={gameBoard} setBoard={setGameBoard} soundOn={soundOn} triggerFly={triggerFly} />
+                <BonusPanelStage
+                  onComplete={handleBonusComplete}
+                  addScore={p => setScore(s => s + p)}
+                  soundOn={soundOn}
+                  triggerFly={triggerFly}
+                />
               )}
 
               {mode === 'CLEAR' && (
-                <div className="flex-1 flex flex-col items-center justify-center w-full h-full relative p-4">
-                  {/* スナップショット用のエリア。見切れないように余白と枠を調整 */}
-                  <div id="certificate-area" className="bg-white w-full max-w-4xl p-4 sm:p-6 pb-6 sm:pb-10 rounded-3xl border-[8px] border-yellow-400 shadow-2xl flex flex-col items-center relative overflow-hidden bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMiIgZmlsbD0iI2ZiYmYyNCIgb3BhY2l0eT0iMC41Ii8+PC9zdmc+')]">
+                <div className="flex-1 flex flex-col items-center justify-center w-full h-full relative p-2 sm:p-4">
+                  {/* スナップショット用のエリア。横幅をスリムに調整 */}
+                  <div id="certificate-area" className="bg-white w-full max-w-2xl p-4 sm:p-6 pb-6 sm:pb-8 rounded-3xl border-[8px] border-yellow-400 shadow-2xl flex flex-col items-center relative overflow-hidden bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMiIgZmlsbD0iI2ZiYmYyNCIgb3BhY2l0eT0iMC41Ii8+PC9zdmc+')]">
                     
-                    <div className="absolute top-3 right-5 text-slate-500 font-bold text-base sm:text-lg">
+                    <div className="absolute top-3 right-5 text-slate-500 font-bold text-sm sm:text-lg">
                       {todayStr}
                     </div>
 
-                    <h1 className="text-3xl sm:text-5xl font-black text-orange-500 mt-4 mb-4 drop-shadow-sm tracking-widest border-b-4 border-orange-300 pb-2">
+                    <h1 className="text-3xl sm:text-5xl font-black text-orange-500 mt-3 mb-3 drop-shadow-sm tracking-widest border-b-4 border-orange-300 pb-2">
                       👑 しょうじょう 👑
                     </h1>
                     
-                    <p className="text-lg sm:text-2xl text-slate-700 mb-6 font-bold leading-relaxed text-center">
-                      あなたは 10れつ ぜんぶけして<br/>
+                    <p className="text-base sm:text-2xl text-slate-700 mb-4 sm:mb-5 font-bold leading-relaxed text-center">
+                      あなたは ステージ{CLEARS_TO_GOAL}まで クリアして<br/>
                       すばらしい せいせきを おさめました！
                     </p>
                     
-                    <div className="bg-yellow-100 border-2 border-yellow-300 rounded-3xl py-4 px-8 mb-6 transform -rotate-2 shadow-md flex items-center justify-center min-h-[90px] sm:min-h-[120px]">
-                      <div className="font-black text-yellow-600 drop-shadow-md text-center" style={{ lineHeight: 1 }}>
-                        <span className="text-5xl sm:text-7xl inline-block align-middle">{score}</span>
-                        <span className="text-3xl sm:text-5xl inline-block align-middle ml-2 mt-2">pt</span>
+                    <div className="bg-yellow-100 border-2 border-yellow-300 rounded-3xl py-4 sm:py-5 px-8 sm:px-10 mb-4 sm:mb-5 transform -rotate-2 shadow-md">
+                      <div id="certificate-score-text" className="text-5xl sm:text-7xl font-black text-yellow-600 drop-shadow-md text-center" style={{ lineHeight: 1.1 }}>
+                        <span>{score}</span>
+                        <span className="text-3xl sm:text-5xl ml-2">pt</span>
                       </div>
                     </div>
 
-                    <div className="flex gap-4 text-4xl sm:text-6xl animate-bounce mb-2">
+                    <div className="flex gap-4 text-3xl sm:text-5xl animate-bounce">
                       🌟 🎉 🎈 🎊 🌟
                     </div>
                   </div>
 
-                  <div className="flex gap-6 mt-8">
-                    <button onClick={() => { setScore(0); setLinesCleared(0); setMode('START'); }} className="bg-sky-500 hover:bg-sky-600 text-white text-xl sm:text-2xl font-bold py-3 px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 flex items-center gap-2">
-                      <RefreshCcw className="w-7 h-7" />さいしょから
+                  <div className="flex gap-4 sm:gap-6 mt-4 sm:mt-6">
+                    <button onClick={() => { setScore(0); setClearedStages(0); setMode('START'); }} className="bg-sky-500 hover:bg-sky-600 text-white text-lg sm:text-2xl font-bold py-2.5 sm:py-3 px-6 sm:px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 flex items-center gap-2">
+                      <RefreshCcw className="w-6 h-6 sm:w-7 sm:h-7" />さいしょから
                     </button>
-                    <button onClick={takeScreenshot} className="bg-pink-500 hover:bg-pink-600 text-white text-xl sm:text-2xl font-bold py-3 px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 flex items-center gap-2">
-                      <Camera className="w-7 h-7" />きねんしゃしん
+                    <button onClick={takeScreenshot} className="bg-pink-500 hover:bg-pink-600 text-white text-lg sm:text-2xl font-bold py-2.5 sm:py-3 px-6 sm:px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 flex items-center gap-2">
+                      <Camera className="w-6 h-6 sm:w-7 sm:h-7" />きねんしゃしん
                     </button>
                   </div>
                 </div>
@@ -904,7 +996,7 @@
           </div>
         </div>
       );
-    };
+    }
 
     ReactDOM.render(<App />, document.getElementById('root'));
   </script>
